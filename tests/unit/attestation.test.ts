@@ -32,7 +32,8 @@ function makeCtx(overrides?: Partial<WorkbookConfig>): CheckContext {
       ...overrides,
     },
     projectRoot: TMP,
-    contractHash: null,
+    contractHash: 'contract-hash',
+    contractHashError: null,
     phase: 'postdeploy',
     adapter: dummyAdapter,
   };
@@ -138,5 +139,31 @@ describe('attestation', () => {
     const result = await checkAttestation(makeCtx());
     expect(result.status).toBe('RED');
     expect(result.evidence).toContain('binary_checksum');
+  });
+
+  it('RED when backend meta contract_hash mismatches expected', async () => {
+    await mkdir(join(TMP, 'artifacts', 'backend'), { recursive: true });
+    await writeFile(
+      join(TMP, 'artifacts', 'backend', 'binary-attestation.json'),
+      JSON.stringify({
+        expected_binary_checksum: 'sha256:abc123',
+        contract_hash: 'contract-hash',
+        generated_at: new Date().toISOString(),
+      }),
+    );
+
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          contract_hash: 'different-contract-hash',
+          binary_checksum: 'sha256:abc123',
+        }),
+        { headers: { 'Content-Type': 'application/json' } },
+      ),
+    ) as typeof fetch;
+
+    const result = await checkAttestation(makeCtx());
+    expect(result.status).toBe('RED');
+    expect(result.evidence).toContain('contract_hash mismatch');
   });
 });

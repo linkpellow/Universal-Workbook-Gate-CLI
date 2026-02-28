@@ -4,6 +4,15 @@ import { readArtifact } from '../core/evidence.js';
 
 export async function checkRuntimeEnv(ctx: CheckContext): Promise<CheckResult> {
   const start = performance.now();
+  if (!ctx.contractHash) {
+    return {
+      check: 'runtime-env',
+      status: 'RED',
+      evidence: ctx.contractHashError ?? 'Contract hash not available',
+      reason: 'Cannot verify runtime environment without expected contract hash',
+      durationMs: performance.now() - start,
+    };
+  }
 
   const backendEntry = Object.entries(ctx.config.surfaces).find(([, s]) => s.type === 'backend');
   if (!backendEntry) {
@@ -50,6 +59,15 @@ export async function checkRuntimeEnv(ctx: CheckContext): Promise<CheckResult> {
         durationMs: performance.now() - start,
       };
     }
+    if (reportResult.data.contract_hash !== ctx.contractHash) {
+      return {
+        check: 'runtime-env',
+        status: 'RED',
+        evidence: `runtime-env-report hash mismatch: report=${reportResult.data.contract_hash}, expected=${ctx.contractHash}`,
+        reason: 'runtime-env-report artifact is stale for the current contract version',
+        durationMs: performance.now() - start,
+      };
+    }
     expectedDigest = reportResult.data.container_image_digest;
     expectedArch = reportResult.data.os_architecture;
   }
@@ -92,6 +110,27 @@ export async function checkRuntimeEnv(ctx: CheckContext): Promise<CheckResult> {
 
   const liveDigest = body.container_image_digest as string | undefined;
   const liveArch = body.os_architecture as string | undefined;
+  const liveContractHash = body.contract_hash as string | undefined;
+
+  if (!liveContractHash) {
+    return {
+      check: 'runtime-env',
+      status: 'RED',
+      evidence: 'Backend meta endpoint did not return contract_hash',
+      reason: 'Backend must return contract_hash for runtime-env validation',
+      durationMs: performance.now() - start,
+    };
+  }
+
+  if (liveContractHash !== ctx.contractHash) {
+    return {
+      check: 'runtime-env',
+      status: 'RED',
+      evidence: `Backend meta contract_hash mismatch: live=${liveContractHash} != expected=${ctx.contractHash}`,
+      reason: 'Runtime metadata comes from a deployment built against a different contract',
+      durationMs: performance.now() - start,
+    };
+  }
 
   if (!liveDigest) {
     return {

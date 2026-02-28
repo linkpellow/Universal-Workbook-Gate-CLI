@@ -32,7 +32,8 @@ function makeCtx(overrides?: Partial<WorkbookConfig>): CheckContext {
       ...overrides,
     },
     projectRoot: TMP,
-    contractHash: null,
+    contractHash: 'contract-hash',
+    contractHashError: null,
     phase: 'postdeploy',
     adapter: dummyAdapter,
   };
@@ -68,7 +69,7 @@ describe('runtime-env', () => {
     globalThis.fetch = vi.fn(async () =>
       new Response(
         JSON.stringify({
-          contract_hash: 'abc',
+          contract_hash: 'contract-hash',
           container_image_digest: 'sha256:expected123',
           os_architecture: 'linux/amd64',
         }),
@@ -91,7 +92,7 @@ describe('runtime-env', () => {
     globalThis.fetch = vi.fn(async () =>
       new Response(
         JSON.stringify({
-          contract_hash: 'abc',
+          contract_hash: 'contract-hash',
           container_image_digest: 'sha256:different',
           os_architecture: 'linux/amd64',
         }),
@@ -117,7 +118,7 @@ describe('runtime-env', () => {
       JSON.stringify({
         container_image_digest: 'sha256:build123',
         os_architecture: 'linux/amd64',
-        contract_hash: 'abc',
+        contract_hash: 'contract-hash',
         generated_at: new Date().toISOString(),
       }),
     );
@@ -125,7 +126,7 @@ describe('runtime-env', () => {
     globalThis.fetch = vi.fn(async () =>
       new Response(
         JSON.stringify({
-          contract_hash: 'abc',
+          contract_hash: 'contract-hash',
           container_image_digest: 'sha256:build123',
           os_architecture: 'linux/amd64',
         }),
@@ -135,5 +136,28 @@ describe('runtime-env', () => {
 
     const result = await checkRuntimeEnv(makeCtx());
     expect(result.status).toBe('GREEN');
+  });
+
+  it('RED when backend meta contract_hash mismatches expected', async () => {
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          contract_hash: 'different-contract-hash',
+          container_image_digest: 'sha256:expected123',
+          os_architecture: 'linux/amd64',
+        }),
+        { headers: { 'Content-Type': 'application/json' } },
+      ),
+    ) as typeof fetch;
+
+    const ctx = makeCtx({
+      runtime_identity: {
+        container_image_digest: 'sha256:expected123',
+        os_architecture: 'linux/amd64',
+      },
+    });
+    const result = await checkRuntimeEnv(ctx);
+    expect(result.status).toBe('RED');
+    expect(result.evidence).toContain('contract_hash mismatch');
   });
 });

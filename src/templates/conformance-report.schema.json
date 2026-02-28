@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "ConformanceReport",
-  "description": "Evidence artifact proving backend runtime conformance to the contract",
+  "description": "Evidence artifact proving backend runtime conformance to the contract. Runtime validation also enforces: passed + failed == total, results.length == total, and status counts align with passed/failed.",
   "type": "object",
   "required": [
     "contract_hash",
@@ -19,18 +19,22 @@
     },
     "total": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "description": "Must equal passed + failed."
     },
     "passed": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "description": "Must equal count(results.status == \"pass\")."
     },
     "failed": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "description": "Must equal count(results.status == \"fail\")."
     },
     "results": {
       "type": "array",
+      "description": "Must have exactly total entries.",
       "items": {
         "type": "object",
         "required": [
@@ -65,6 +69,105 @@
     "generated_at": {
       "type": "string",
       "format": "date-time"
+    },
+    "auth_probes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "operation",
+          "required_role",
+          "probe_status",
+          "result"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "required_role": {
+            "type": "string"
+          },
+          "probe_status": {
+            "type": "number"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          }
+        }
+      }
+    },
+    "error_results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "operation",
+          "method",
+          "path",
+          "response_code",
+          "status"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "response_code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "invariant_results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "operation",
+          "invariant",
+          "status"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "invariant": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          },
+          "evidence": {
+            "type": "string"
+          }
+        }
+      }
     },
     "workbook_cli_version": {
       "type": "string",

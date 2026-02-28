@@ -11,6 +11,7 @@ import type {
   ResourceLimitsReport,
   RuntimeEnvReport,
   BinaryAttestation,
+  PbtReport,
 } from '../types/index.js';
 
 const ContractProofSchema = z.object({
@@ -22,20 +23,79 @@ const ContractProofSchema = z.object({
   workbook_cli_version: z.string().optional(),
 });
 
+const ConformanceResultSchema = z.object({
+  operation: z.string(),
+  method: z.string(),
+  path: z.string(),
+  status: z.enum(['pass', 'fail']),
+  reason: z.string().optional(),
+});
+
 const ConformanceReportSchema = z.object({
   contract_hash: z.string().min(1),
   total: z.number().int().min(0),
   passed: z.number().int().min(0),
   failed: z.number().int().min(0),
-  results: z.array(z.object({
+  results: z.array(ConformanceResultSchema),
+  generated_at: z.string().min(1),
+  workbook_cli_version: z.string().optional(),
+  auth_probes: z.array(z.object({
+    operation: z.string(),
+    required_role: z.string(),
+    probe_status: z.number(),
+    result: z.enum(['pass', 'fail']),
+  })).optional(),
+  error_results: z.array(z.object({
     operation: z.string(),
     method: z.string(),
     path: z.string(),
+    response_code: z.string(),
     status: z.enum(['pass', 'fail']),
     reason: z.string().optional(),
-  })),
-  generated_at: z.string().min(1),
-  workbook_cli_version: z.string().optional(),
+    evidence: z.string().optional(),
+  })).optional(),
+  invariant_results: z.array(z.object({
+    operation: z.string(),
+    invariant: z.string(),
+    status: z.enum(['pass', 'fail']),
+    evidence: z.string().optional(),
+  })).optional(),
+}).superRefine((data, refinementCtx) => {
+  const expectedTotal = data.passed + data.failed;
+  if (expectedTotal !== data.total) {
+    refinementCtx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['total'],
+      message: `Evidence integrity violation: passed + failed (${expectedTotal}) must equal total (${data.total})`,
+    });
+  }
+
+  if (data.results.length !== data.total) {
+    refinementCtx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['results'],
+      message: `Evidence integrity violation: results length (${data.results.length}) must equal total (${data.total})`,
+    });
+  }
+
+  const passedCount = data.results.filter(r => r.status === 'pass').length;
+  const failedCount = data.results.filter(r => r.status === 'fail').length;
+
+  if (passedCount !== data.passed) {
+    refinementCtx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['passed'],
+      message: `Evidence integrity violation: passed (${data.passed}) must equal pass results count (${passedCount})`,
+    });
+  }
+
+  if (failedCount !== data.failed) {
+    refinementCtx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['failed'],
+      message: `Evidence integrity violation: failed (${data.failed}) must equal fail results count (${failedCount})`,
+    });
+  }
 });
 
 const UsageReportSchema = z.object({
@@ -103,6 +163,23 @@ const BinaryAttestationSchema = z.object({
   workbook_cli_version: z.string().optional(),
 });
 
+const PbtReportSchema = z.object({
+  contract_hash: z.string().min(64).max(64),
+  total_scenarios: z.number().int().min(1),
+  operations_tested: z.array(z.string()).min(1),
+  invariants_checked: z.array(z.string()),
+  results: z.array(z.object({
+    operation: z.string(),
+    status: z.enum(['pass', 'fail']),
+    seed: z.string().optional(),
+    failing_input: z.any().optional(),
+    evidence: z.string().optional(),
+    reason: z.string().optional(),
+  })),
+  generated_at: z.string().datetime(),
+  workbook_cli_version: z.string().optional(),
+});
+
 export const ArtifactSchemas = {
   'contract-proof': ContractProofSchema,
   'conformance-report': ConformanceReportSchema,
@@ -112,6 +189,7 @@ export const ArtifactSchemas = {
   'resource-limits-report': ResourceLimitsReportSchema,
   'runtime-env-report': RuntimeEnvReportSchema,
   'binary-attestation': BinaryAttestationSchema,
+  'pbt-report': PbtReportSchema,
 } as const;
 
 export type ArtifactType = keyof typeof ArtifactSchemas;
@@ -125,6 +203,7 @@ interface ArtifactTypeMap {
   'resource-limits-report': ResourceLimitsReport;
   'runtime-env-report': RuntimeEnvReport;
   'binary-attestation': BinaryAttestation;
+  'pbt-report': PbtReport;
 }
 
 export async function fileExists(path: string): Promise<boolean> {

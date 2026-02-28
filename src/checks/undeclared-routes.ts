@@ -3,15 +3,70 @@ import { join } from 'node:path';
 import fg from 'fast-glob';
 import type { CheckContext, CheckResult } from '../types/index.js';
 
-const ROUTE_PATTERNS = [
-  /\.get\s*\(\s*['"`]([^'"`]+)['"`]/g,
-  /\.post\s*\(\s*['"`]([^'"`]+)['"`]/g,
-  /\.put\s*\(\s*['"`]([^'"`]+)['"`]/g,
-  /\.patch\s*\(\s*['"`]([^'"`]+)['"`]/g,
-  /\.delete\s*\(\s*['"`]([^'"`]+)['"`]/g,
-  /router\.\w+\s*\(\s*['"`]([^'"`]+)['"`]/g,
-  /@(?:Get|Post|Put|Patch|Delete)\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g,
+const METHOD_PATTERNS: Array<{ method: string; re: RegExp }> = [
+  { method: 'GET', re: /\.get\s*\(\s*['"`]([^'"`]+)['"`]/g },
+  { method: 'POST', re: /\.post\s*\(\s*['"`]([^'"`]+)['"`]/g },
+  { method: 'PUT', re: /\.put\s*\(\s*['"`]([^'"`]+)['"`]/g },
+  { method: 'PATCH', re: /\.patch\s*\(\s*['"`]([^'"`]+)['"`]/g },
+  { method: 'DELETE', re: /\.delete\s*\(\s*['"`]([^'"`]+)['"`]/g },
+  { method: 'HEAD', re: /\.head\s*\(\s*['"`]([^'"`]+)['"`]/g },
+  { method: 'OPTIONS', re: /\.options\s*\(\s*['"`]([^'"`]+)['"`]/g },
 ];
+
+const ROUTER_GENERIC_RE = /router\.(get|post|put|patch|delete|head|options)\s*\(\s*['"`]([^'"`]+)['"`]/g;
+const DECORATOR_RE = /@(?:Controller\(['"`]([^'"`]+)['"`]\))?[\s\S]*?@(?:(Get|Post|Put|Patch|Delete|Head|Options))\s*\(\s*['"`]?([^'"`)]*)['"`]?\s*\)/g;
+const ROUTER_CHAIN_RE = /router\.route\s*\(\s*['"`]([^'"`]+)['"`]\s*\)\s*\.(get|post|put|patch|delete|head|options)\s*\(/g;
+
+function normalizePath(path: string): string {
+  const withLeading = path.startsWith('/') ? path : `/${path}`;
+  return withLeading.replace(/:\w+/g, m => `{${m.slice(1)}}`);
+}
+
+function routeKey(method: string, path: string): string {
+  return `${method.toUpperCase()} ${normalizePath(path)}`;
+}
+
+function extractDeclaredRoutes(content: string): Array<{ method: string; path: string }> {
+  const routes: Array<{ method: string; path: string }> = [];
+
+  for (const pattern of METHOD_PATTERNS) {
+    pattern.re.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.re.exec(content)) !== null) {
+      routes.push({ method: pattern.method, path: match[1] });
+    }
+  }
+
+  ROUTER_GENERIC_RE.lastIndex = 0;
+  let genericMatch: RegExpExecArray | null;
+  while ((genericMatch = ROUTER_GENERIC_RE.exec(content)) !== null) {
+    routes.push({
+      method: genericMatch[1].toUpperCase(),
+      path: genericMatch[2],
+    });
+  }
+
+  ROUTER_CHAIN_RE.lastIndex = 0;
+  let chainMatch: RegExpExecArray | null;
+  while ((chainMatch = ROUTER_CHAIN_RE.exec(content)) !== null) {
+    routes.push({
+      method: chainMatch[2].toUpperCase(),
+      path: chainMatch[1],
+    });
+  }
+
+  DECORATOR_RE.lastIndex = 0;
+  let decoratorMatch: RegExpExecArray | null;
+  while ((decoratorMatch = DECORATOR_RE.exec(content)) !== null) {
+    const controllerPrefix = decoratorMatch[1] ?? '';
+    const method = decoratorMatch[2].toUpperCase();
+    const opPath = decoratorMatch[3] ?? '';
+    const fullPath = `${controllerPrefix}/${opPath}`.replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+    routes.push({ method, path: fullPath });
+  }
+
+  return routes;
+}
 
 export async function checkUndeclaredRoutes(ctx: CheckContext): Promise<CheckResult> {
   const start = performance.now();
@@ -30,9 +85,9 @@ export async function checkUndeclaredRoutes(ctx: CheckContext): Promise<CheckRes
     };
   }
 
-  const contractPaths = new Set(contractOps.map(op => op.path));
+  const contractRoutes = new Set(contractOps.map(op => routeKey(op.method, op.path)));
 
-  const undeclared: string[] = [];
+  const undeclared = new Set<string>();
 
   for (const [, surface] of Object.entries(ctx.config.surfaces)) {
     if (surface.type !== 'backend') continue;
@@ -45,28 +100,22 @@ export async function checkUndeclaredRoutes(ctx: CheckContext): Promise<CheckRes
       const content = await readFile(file, 'utf-8');
       const relFile = file.replace(surfaceRoot + '/', '');
 
-      for (const pattern of ROUTE_PATTERNS) {
-        pattern.lastIndex = 0;
-        let match: RegExpExecArray | null;
-        while ((match = pattern.exec(content)) !== null) {
-          const route = match[1];
-          const normalized = route.startsWith('/') ? route : `/${route}`;
-          const paramNormalized = normalized.replace(/:\w+/g, (m) => `{${m.slice(1)}}`);
-
-          if (!contractPaths.has(normalized) && !contractPaths.has(paramNormalized)) {
-            undeclared.push(`${relFile}: ${normalized}`);
-          }
+      const declaredRoutes = extractDeclaredRoutes(content);
+      for (const route of declaredRoutes) {
+        const normalizedKey = routeKey(route.method, route.path);
+        if (!contractRoutes.has(normalizedKey)) {
+          undeclared.add(`${relFile}: ${normalizedKey}`);
         }
       }
     }
   }
 
-  if (undeclared.length > 0) {
+  if (undeclared.size > 0) {
     return {
       check: 'undeclared-routes',
       status: 'RED',
-      evidence: `Undeclared routes:\n${undeclared.join('\n')}`,
-      reason: `${undeclared.length} route(s) exist in code but not in contract`,
+      evidence: `Undeclared routes:\n${[...undeclared].sort().join('\n')}`,
+      reason: `${undeclared.size} route(s) exist in code but not in contract`,
       durationMs: performance.now() - start,
     };
   }

@@ -3,7 +3,7 @@ import { loadConfig } from '../../src/config/loader.js';
 import { getAdapter } from '../../src/adapters/registry.js';
 import { runChecks } from '../../src/core/check-runner.js';
 import { buildGateResult } from '../../src/core/verdict.js';
-import { computeFileHash, computeDeepContractHash } from '../../src/core/hash.js';
+import { computeDeepContractHash } from '../../src/core/hash.js';
 import { writeFile, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -100,6 +100,18 @@ describe('gate ci (integration)', () => {
     );
 
     await writeFile(
+      join(TMP, 'artifacts', 'backend', 'pbt-report.json'),
+      JSON.stringify({
+        contract_hash: hash,
+        total_scenarios: 1000,
+        operations_tested: ['listUsers'],
+        invariants_checked: ['shape'],
+        results: [{ operation: 'listUsers', status: 'pass' }],
+        generated_at: new Date().toISOString(),
+      }),
+    );
+
+    await writeFile(
       join(TMP, 'artifacts', 'smoke', 'smoke-report.json'),
       JSON.stringify({
         contract_hash: hash,
@@ -139,6 +151,7 @@ checks:
     - conformance-report
     - usage-report
     - smoke-report
+    - pbt-conformance
     - error-shape
   postdeploy: []
 `,
@@ -155,8 +168,8 @@ checks:
     }
   });
 
-  it('RED when conformance report has failures', async () => {
-    const dir = join(TMP, 'fail-conformance');
+  it('RED when pbt-conformance has insufficient scenarios', async () => {
+    const dir = join(TMP, 'fail-pbt');
     await mkdir(dir, { recursive: true });
 
     const contract = {
@@ -165,21 +178,19 @@ checks:
       paths: { '/a': { get: { operationId: 'getA', responses: { '200': { description: 'OK' } } } } },
     };
     await writeFile(join(dir, 'api.json'), JSON.stringify(contract));
-    const hash = await computeFileHash(join(dir, 'api.json'));
+    const hash = await computeDeepContractHash(join(dir, 'api.json'), 'openapi', []);
 
     await mkdir(join(dir, 'backend'), { recursive: true });
     await mkdir(join(dir, 'artifacts', 'backend'), { recursive: true });
 
     await writeFile(
-      join(dir, 'artifacts', 'backend', 'conformance-report.json'),
+      join(dir, 'artifacts', 'backend', 'pbt-report.json'),
       JSON.stringify({
         contract_hash: hash,
-        total: 1,
-        passed: 0,
-        failed: 1,
-        results: [
-          { operation: 'getA', method: 'GET', path: '/a', status: 'fail', reason: 'wrong response shape' },
-        ],
+        total_scenarios: 10,
+        operations_tested: ['getA'],
+        invariants_checked: ['shape'],
+        results: [{ operation: 'getA', status: 'pass' }],
         generated_at: new Date().toISOString(),
       }),
     );
@@ -199,7 +210,7 @@ artifacts:
 checks:
   local: []
   ci:
-    - conformance-report
+    - pbt-conformance
   postdeploy: []
 `,
     );
@@ -210,8 +221,8 @@ checks:
     const gate = buildGateResult('ci', results, hash);
 
     expect(gate.verdict).toBe('RED');
-    const cr = results.find(r => r.check === 'conformance-report');
-    expect(cr!.status).toBe('RED');
-    expect(cr!.evidence).toContain('wrong response shape');
+    const pbt = results.find(r => r.check === 'pbt-conformance');
+    expect(pbt!.status).toBe('RED');
+    expect(pbt!.reason).toContain('Below threshold');
   });
 });

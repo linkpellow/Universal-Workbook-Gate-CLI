@@ -3,7 +3,7 @@ import { loadConfig } from '../../src/config/loader.js';
 import { getAdapter } from '../../src/adapters/registry.js';
 import { runChecks } from '../../src/core/check-runner.js';
 import { buildGateResult } from '../../src/core/verdict.js';
-import { computeFileHash, computeDeepContractHash } from '../../src/core/hash.js';
+import { computeDeepContractHash } from '../../src/core/hash.js';
 import { writeFile, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 

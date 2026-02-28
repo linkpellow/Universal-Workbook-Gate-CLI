@@ -42,6 +42,9 @@ checks:
     - backend-proof
     - frontend-proof
     - conformance-report
+    - pbt-conformance
+    # - auth-probing       # requires x-required-role in contract + auth.guest_transport
+    # - invariant-conformance  # requires x-invariant in contract + invariant_results in conformance
     - usage-report
     - forbidden-patterns
     - smoke-report
@@ -57,6 +60,9 @@ checks:
     # - runtime-env     # requires runtime_identity or runtime-env-report.json
     # - attestation     # requires binary-attestation.json + binary_checksum in meta
     # - cdn-integrity
+
+quality:
+  pbt_min_scenarios: 100
 
 critical_paths:
   - name: "Health check"

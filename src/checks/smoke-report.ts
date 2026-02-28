@@ -3,6 +3,16 @@ import { readArtifact } from '../core/evidence.js';
 
 export async function checkSmokeReport(ctx: CheckContext): Promise<CheckResult> {
   const start = performance.now();
+  if (!ctx.contractHash) {
+    return {
+      check: 'smoke-report',
+      status: 'RED',
+      evidence: ctx.contractHashError ?? 'Contract hash not available',
+      reason: 'Cannot validate smoke report hash alignment without contract hash',
+      durationMs: performance.now() - start,
+    };
+  }
+
   const result = await readArtifact(ctx.config, ctx.projectRoot, 'smoke', 'smoke-report');
 
   if ('error' in result) {
@@ -15,7 +25,7 @@ export async function checkSmokeReport(ctx: CheckContext): Promise<CheckResult> 
     };
   }
 
-  if (ctx.contractHash && result.data.contract_hash !== ctx.contractHash) {
+  if (result.data.contract_hash !== ctx.contractHash) {
     return {
       check: 'smoke-report',
       status: 'RED',
@@ -53,6 +63,45 @@ export async function checkSmokeReport(ctx: CheckContext): Promise<CheckResult> 
       reason: 'No critical paths were tested',
       durationMs: performance.now() - start,
     };
+  }
+
+  const configuredCriticalPaths = ctx.config.critical_paths ?? [];
+  if (configuredCriticalPaths.length > 0) {
+    const reportByName = new Map(result.data.critical_paths.map(p => [p.name, p]));
+    const coverageFailures: string[] = [];
+
+    for (const configuredPath of configuredCriticalPaths) {
+      const observed = reportByName.get(configuredPath.name);
+      if (!observed) {
+        coverageFailures.push(`Missing critical path in report: ${configuredPath.name}`);
+        continue;
+      }
+
+      const observedOps = observed.steps.map(s => s.operation);
+      let observedIndex = 0;
+      for (const expectedStep of configuredPath.steps) {
+        while (observedIndex < observedOps.length && observedOps[observedIndex] !== expectedStep) {
+          observedIndex += 1;
+        }
+        if (observedIndex >= observedOps.length) {
+          coverageFailures.push(
+            `Critical path "${configuredPath.name}" missing expected step in order: ${expectedStep}`,
+          );
+          break;
+        }
+        observedIndex += 1;
+      }
+    }
+
+    if (coverageFailures.length > 0) {
+      return {
+        check: 'smoke-report',
+        status: 'RED',
+        evidence: coverageFailures.join('; '),
+        reason: 'Smoke report does not cover configured critical_paths',
+        durationMs: performance.now() - start,
+      };
+    }
   }
 
   return {

@@ -8,6 +8,15 @@ function limitKey(op: string, constraint: string): string {
 
 export async function checkResourceLimits(ctx: CheckContext): Promise<CheckResult> {
   const start = performance.now();
+  if (!ctx.contractHash) {
+    return {
+      check: 'resource-limits',
+      status: 'RED',
+      evidence: ctx.contractHashError ?? 'Contract hash not available',
+      reason: 'Cannot validate resource limits hash alignment without contract hash',
+      durationMs: performance.now() - start,
+    };
+  }
 
   const contractPath = join(ctx.projectRoot, ctx.config.contract.path);
   let limits: ResourceLimit[];
@@ -44,7 +53,7 @@ export async function checkResourceLimits(ctx: CheckContext): Promise<CheckResul
     };
   }
 
-  if (ctx.contractHash && result.data.contract_hash !== ctx.contractHash) {
+  if (result.data.contract_hash !== ctx.contractHash) {
     return {
       check: 'resource-limits',
       status: 'RED',

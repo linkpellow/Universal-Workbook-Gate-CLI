@@ -1,6 +1,8 @@
 import type {
+  AuthProtectedOperation,
   ContractAdapter,
   ContractFormat,
+  ContractInvariant,
   ContractOperation,
   ErrorSchemaInfo,
   ResourceLimit,
@@ -20,6 +22,14 @@ export abstract class BaseAdapter implements ContractAdapter {
   }
 
   async extractResourceLimits(_contractPath: string): Promise<ResourceLimit[]> {
+    return [];
+  }
+
+  async extractAuthProtectedOperations(_contractPath: string): Promise<AuthProtectedOperation[]> {
+    return [];
+  }
+
+  async extractInvariants(_contractPath: string): Promise<ContractInvariant[]> {
     return [];
   }
 }

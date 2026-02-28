@@ -30,12 +30,16 @@ export async function checkClockSkew(ctx: CheckContext): Promise<CheckResult> {
   }
 
   let body: Record<string, unknown>;
+  let t0Ms = 0;
+  let t1Ms = 0;
   try {
+    t0Ms = Date.now();
     const resp = await transportFetch(
       backendSurface.meta_endpoint,
       backendSurface.transport,
       backendSurface.meta_endpoint,
     );
+    t1Ms = Date.now();
     if (!resp.ok) {
       return {
         check: 'clock-skew',
@@ -89,14 +93,15 @@ export async function checkClockSkew(ctx: CheckContext): Promise<CheckResult> {
     };
   }
 
-  const localSeconds = Math.floor(Date.now() / 1000);
-  const drift = Math.abs(serverSeconds - localSeconds);
+  const rttMs = t1Ms - t0Ms;
+  const midpointLocalSeconds = Math.floor((t0Ms + (rttMs / 2)) / 1000);
+  const drift = Math.abs(serverSeconds - midpointLocalSeconds);
 
   if (drift > MAX_DRIFT_SECONDS) {
     return {
       check: 'clock-skew',
       status: 'RED',
-      evidence: `Clock drift ${drift}s exceeds ${MAX_DRIFT_SECONDS}s (server=${serverSeconds}, local=${localSeconds})`,
+      evidence: `Clock drift ${drift}s exceeds ${MAX_DRIFT_SECONDS}s (server=${serverSeconds}, midpoint_local=${midpointLocalSeconds}, rtt_ms=${rttMs})`,
       reason: 'Server time differs from local time by more than 1 second — JWT/TTL drift risk',
       durationMs: performance.now() - start,
     };
@@ -105,7 +110,7 @@ export async function checkClockSkew(ctx: CheckContext): Promise<CheckResult> {
   return {
     check: 'clock-skew',
     status: 'GREEN',
-    evidence: `Clock drift within tolerance (${drift}s)`,
+    evidence: `Clock drift within tolerance (${drift}s; server=${serverSeconds}, midpoint_local=${midpointLocalSeconds}, rtt_ms=${rttMs})`,
     durationMs: performance.now() - start,
   };
 }

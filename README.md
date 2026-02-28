@@ -16,7 +16,7 @@ workbook init
 # Edit workbook.yaml to match your project structure, then:
 workbook status           # See gate state for all phases
 workbook gate --phase local  # Enforce the gate (exits non-zero on RED)
-workbook hash             # Print the contract SHA-256
+workbook hash             # Print canonical contract SHA-256 (contract + refs)
 ```
 
 ## How It Works
@@ -67,6 +67,7 @@ checks:
     - backend-proof
     - frontend-proof
     - conformance-report
+    - pbt-conformance
     - usage-report
     - forbidden-patterns
     - smoke-report
@@ -76,6 +77,9 @@ checks:
     - exceptions
   postdeploy:
     - hash-alignment
+
+quality:
+  pbt_min_scenarios: 100
 
 critical_paths:
   - name: "User login"
@@ -121,6 +125,24 @@ exceptions:
 #     query_param: q
 ```
 
+**Auth probing** — Add `x-required-role` to operations and configure `auth.guest_transport`:
+
+```yaml
+auth:
+  guest_transport:
+    base_url: https://api.example.com
+    headers:
+      Authorization: "Bearer $GUEST_TOKEN"
+
+# In OpenAPI: paths.*.*.x-required-role: admin
+```
+
+**Property invariants** — Add `x-invariant` to operations or response schemas:
+
+```yaml
+# In OpenAPI: x-invariant: "total == price * quantity"
+```
+
 **Resource limits in OpenAPI** — Add `x-max-items` or `x-timeout-ms` to operations:
 
 ```yaml
@@ -135,12 +157,19 @@ paths:
 
 Then produce `artifacts/backend/resource-limits-report.json` proving enforcement.
 
+**PBT quality threshold** — Tune CI generative proof minimum:
+
+```yaml
+quality:
+  pbt_min_scenarios: 100
+```
+
 ## Available Checks
 
 | Check | Phase | What it proves |
 |---|---|---|
 | `contract-valid` | local, ci | Contract file exists and passes schema validation |
-| `contract-hash` | local, ci | SHA-256 hash is deterministic |
+| `contract-hash` | local, ci | Canonical SHA-256 hash (contract + refs) is deterministic |
 | `backend-proof` | local, ci | `artifacts/backend/contract-proof.json` exists, valid, hash matches |
 | `frontend-proof` | local, ci | `artifacts/frontend/contract-proof.json` exists, valid, hash matches |
 | `conformance-report` | ci | Backend passes all contract conformance tests |
@@ -148,16 +177,19 @@ Then produce `artifacts/backend/resource-limits-report.json` proving enforcement
 | `forbidden-patterns` | local, ci | No raw fetch/axios in frontend code |
 | `smoke-report` | ci | Critical path smoke tests all pass |
 | `undeclared-routes` | ci | No backend routes exist outside the contract |
-| `error-shape` | ci | Error schema defined; error responses conform |
-| `breaking-change` | ci | Contract hash changes require migration attestation |
+| `error-shape` | ci | OpenAPI error schema exists; all declared non-2xx/default responses have passing `error_results` evidence |
+| `breaking-change` | ci | Contract hash changes require migration attestation against `.workbook-previous-hash` baseline |
 | `exceptions` | ci | All exceptions have reason, owner, and valid future expiry |
 | `hash-alignment` | postdeploy | Deployed backend hash matches expected contract hash |
-| `clock-skew` | postdeploy | Server time within 1 second of local time (prevents JWT/TTL drift) |
+| `clock-skew` | postdeploy | Server time within 1 second of RTT midpoint-compensated local time (prevents JWT/TTL drift) |
 | `runtime-env` | postdeploy | Container digest and OS architecture match build environment |
 | `attestation` | postdeploy | Running binary checksum matches build artifact (detects hot-patches) |
 | `cdn-integrity` | postdeploy | Live JS bundles contain expected contract_hash (CDN drift detection) |
 | `resource-limits` | ci | Contract SLA metadata (x-max-items, x-timeout-ms) enforced |
 | `dependency-matrix` | ci | FE/BE third-party SDK versions match approved matrix |
+| `auth-probing` | ci | Operations with x-required-role return 403 for Guest token |
+| `invariant-conformance` | ci | Property-based invariants (x-invariant) validated in conformance |
+| `pbt-conformance` | ci | Generative backend behavioral integrity (hash-aligned, thresholded, reproducible, full op coverage) |
 
 ## Evidence Artifacts
 
@@ -180,15 +212,33 @@ Your build tooling must produce these JSON files in `artifacts/`:
 ```json
 {
   "contract_hash": "<sha256>",
-  "total": 15,
-  "passed": 15,
+  "total": 1,
+  "passed": 1,
   "failed": 0,
   "results": [
     { "operation": "listUsers", "method": "GET", "path": "/users", "status": "pass" }
   ],
-  "generated_at": "2026-01-15T10:00:00Z"
+  "generated_at": "2026-01-15T10:00:00Z",
+  "auth_probes": [
+    { "operation": "getAdminUsers", "required_role": "admin", "probe_status": 403, "result": "pass" }
+  ],
+  "error_results": [
+    {
+      "operation": "getUser",
+      "method": "GET",
+      "path": "/users/{id}",
+      "response_code": "404",
+      "status": "pass"
+    }
+  ],
+  "invariant_results": [
+    { "operation": "getOrder", "invariant": "total == price * quantity", "status": "pass", "evidence": "100 samples" }
+  ]
 }
 ```
+
+Add `auth_probes` when using `auth-probing` check (operations with `x-required-role`). Add `error_results` when using `error-shape` (all non-2xx/default responses declared in OpenAPI). Add `invariant_results` when using `invariant-conformance` check (operations with `x-invariant`).
+Conformance evidence is fail-closed: `passed + failed` must equal `total`, `results.length` must equal `total`, and `results` status counts must match `passed`/`failed`.
 
 ### `artifacts/frontend/contract-proof.json`
 
@@ -279,6 +329,23 @@ Same schema as backend contract-proof.
 }
 ```
 
+### `artifacts/backend/pbt-report.json` (for pbt-conformance check)
+
+```json
+{
+  "contract_hash": "<sha256>",
+  "total_scenarios": 1000,
+  "operations_tested": ["listUsers", "createUser"],
+  "invariants_checked": ["Math correctness", "ID immortality"],
+  "results": [
+    { "operation": "listUsers", "status": "pass" }
+  ],
+  "generated_at": "2026-02-27T22:45:00Z"
+}
+```
+
+When `results` includes failures, each failed scenario must include a `seed` for deterministic reproduction.
+
 ## CI Integration
 
 ```yaml
@@ -297,7 +364,7 @@ jobs:
       - run: npx workbook gate --phase ci
 ```
 
-The gate exits with code 1 on RED, which fails the CI job.
+The gate exits with code 1 on RED, which fails the CI job. Use `--on-red <webhook_url>` to POST failure payload to a remediation endpoint (e.g. trigger rollback).
 
 ## Meta Endpoint Contract
 
@@ -306,7 +373,7 @@ The backend `meta_endpoint` (e.g. `/meta/contract`) must return a JSON object. A
 | Field | Type | Required when | Description |
 |-------|------|----------------|-------------|
 | `contract_hash` | string | always | SHA-256 hash of the contract used to build this service |
-| `server_timestamp` | number | clock-skew check | Unix seconds (server time). Used for clock skew detection |
+| `server_timestamp` | number | clock-skew check | Unix seconds (server time). Compared to RTT midpoint-compensated local time |
 | `container_image_digest` | string | runtime-env check | Docker image digest (e.g. `sha256:abc123...`) |
 | `os_architecture` | string | runtime-env check | Platform identifier (e.g. `linux/amd64`, `darwin/arm64`) |
 | `binary_checksum` | string | attestation check | SHA-256 of the running binary (computed at startup) |
@@ -350,7 +417,11 @@ workbook gate --phase ci --json
 | `workbook init` | Create `workbook.yaml` and `artifacts/` directories |
 | `workbook status` | Show gate status for all phases (non-blocking) |
 | `workbook gate --phase <phase>` | Run gate for a phase, exit non-zero on RED |
-| `workbook hash` | Print the contract SHA-256 hash |
+| `workbook gate -r <webhook>` | On RED, POST failure payload to webhook (remediation) |
+| `workbook mock` | Start contract-based mock server (OpenAPI: Prism, GraphQL: yoga) |
+| `workbook hash` | Print canonical contract SHA-256 hash (contract + refs) |
+| `workbook baseline show` | Show `.workbook-previous-hash` baseline hash |
+| `workbook baseline update` | Atomically update `.workbook-previous-hash` to current canonical hash |
 
 ## The No-Gray Rule
 

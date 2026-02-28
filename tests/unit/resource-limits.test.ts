@@ -19,6 +19,7 @@ function makeCtx(overrides?: Partial<WorkbookConfig>): CheckContext {
     },
     projectRoot: TMP,
     contractHash: null,
+    contractHashError: null,
     phase: 'ci',
     adapter: getAdapter('openapi'),
   };
@@ -44,9 +45,11 @@ describe('resource-limits', () => {
       paths: { '/users': { get: { operationId: 'listUsers', responses: { '200': { description: 'OK' } } } } },
     };
     await writeFile(join(dir, 'api.json'), JSON.stringify(contract));
+    const hash = await computeDeepContractHash(join(dir, 'api.json'), 'openapi', []);
 
     const ctx = makeCtx();
     ctx.projectRoot = dir;
+    ctx.contractHash = hash;
     const result = await checkResourceLimits(ctx);
 
     expect(result.status).toBe('GREEN');

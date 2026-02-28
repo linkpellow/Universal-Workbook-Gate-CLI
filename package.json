@@ -30,10 +30,12 @@
   },
   "dependencies": {
     "@apidevtools/swagger-parser": "^10.1.1",
+    "@graphql-tools/mock": "^9.1.5",
     "chalk": "^5.4.1",
     "commander": "^13.1.0",
     "fast-glob": "^3.3.3",
     "graphql": "^16.10.0",
+    "graphql-yoga": "^5.18.0",
     "protobufjs": "^7.4.0",
     "semver": "^7.7.4",
     "yaml": "^2.7.0",

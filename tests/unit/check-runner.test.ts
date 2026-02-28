@@ -4,6 +4,7 @@ import { getAdapter } from '../../src/adapters/registry.js';
 import { writeFile, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { WorkbookConfig } from '../../src/types/index.js';
+import { computeDeepContractHash } from '../../src/core/hash.js';
 
 const TMP = join(import.meta.dirname, '..', '.tmp-runner');
 
@@ -130,5 +131,107 @@ describe('check-runner', () => {
     expect(versionResult).toBeDefined();
     expect(versionResult!.status).toBe('RED');
     expect(versionResult!.evidence).toContain('0.0.0-does-not-exist');
+  });
+
+  it('computes contract hash even when contract-hash check is not configured', async () => {
+    const dir = join(TMP, 'hash-without-check');
+    await mkdir(dir, { recursive: true });
+    await mkdir(join(dir, 'artifacts', 'backend'), { recursive: true });
+
+    const contract = {
+      openapi: '3.0.0',
+      info: { title: 'Test', version: '1.0.0' },
+      paths: {},
+    };
+    await writeFile(join(dir, 'api.json'), JSON.stringify(contract));
+    const hash = await computeDeepContractHash(join(dir, 'api.json'), 'openapi', []);
+
+    await writeFile(
+      join(dir, 'artifacts', 'backend', 'contract-proof.json'),
+      JSON.stringify({
+        contract_hash: hash,
+        generator: 'test',
+        generator_version: '1.0',
+        generated_at: new Date().toISOString(),
+        files: ['x.ts'],
+      }),
+    );
+
+    const config = makeConfig({
+      checks: { local: ['backend-proof'], ci: [], postdeploy: [] },
+    });
+    const adapter = getAdapter('openapi');
+    const results = await runChecks(config, dir, 'local', adapter);
+    const backendProof = results.find(r => r.check === 'backend-proof');
+    expect(backendProof).toBeDefined();
+    expect(backendProof!.status).toBe('GREEN');
+  });
+
+  it('fails hash-sensitive checks when contract hash precompute fails', async () => {
+    const dir = join(TMP, 'hash-precompute-fail');
+    await mkdir(dir, { recursive: true });
+    await mkdir(join(dir, 'artifacts', 'backend'), { recursive: true });
+    await writeFile(
+      join(dir, 'artifacts', 'backend', 'contract-proof.json'),
+      JSON.stringify({
+        contract_hash: 'abc',
+        generator: 'test',
+        generator_version: '1.0',
+        generated_at: new Date().toISOString(),
+        files: ['x.ts'],
+      }),
+    );
+
+    const config = makeConfig({
+      checks: { local: ['backend-proof'], ci: [], postdeploy: [] },
+    });
+    const adapter = getAdapter('openapi');
+    const results = await runChecks(config, dir, 'local', adapter);
+    const backendProof = results.find(r => r.check === 'backend-proof');
+    expect(backendProof).toBeDefined();
+    expect(backendProof!.status).toBe('RED');
+    expect(backendProof!.reason).toContain('contract hash');
+  });
+
+  it('runs pbt-conformance when configured in phase', async () => {
+    const dir = join(TMP, 'pbt-check');
+    await mkdir(dir, { recursive: true });
+    await mkdir(join(dir, 'artifacts', 'backend'), { recursive: true });
+
+    const contract = {
+      openapi: '3.0.0',
+      info: { title: 'Test', version: '1.0.0' },
+      paths: {
+        '/users': {
+          get: {
+            operationId: 'listUsers',
+            responses: { '200': { description: 'OK' } },
+          },
+        },
+      },
+    };
+    await writeFile(join(dir, 'api.json'), JSON.stringify(contract));
+    const hash = await computeDeepContractHash(join(dir, 'api.json'), 'openapi', []);
+
+    await writeFile(
+      join(dir, 'artifacts', 'backend', 'pbt-report.json'),
+      JSON.stringify({
+        contract_hash: hash,
+        total_scenarios: 150,
+        operations_tested: ['listUsers'],
+        invariants_checked: [],
+        results: [{ operation: 'listUsers', status: 'pass' }],
+        generated_at: new Date().toISOString(),
+      }),
+    );
+
+    const config = makeConfig({
+      checks: { local: ['pbt-conformance'], ci: [], postdeploy: [] },
+    });
+    const adapter = getAdapter('openapi');
+    const results = await runChecks(config, dir, 'local', adapter);
+    const pbt = results.find(r => r.check === 'pbt-conformance');
+    expect(pbt).toBeDefined();
+    expect(pbt!.status).toBe('GREEN');
   });
 });

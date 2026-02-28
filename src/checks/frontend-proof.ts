@@ -3,6 +3,16 @@ import { readArtifact } from '../core/evidence.js';
 
 export async function checkFrontendProof(ctx: CheckContext): Promise<CheckResult> {
   const start = performance.now();
+  if (!ctx.contractHash) {
+    return {
+      check: 'frontend-proof',
+      status: 'RED',
+      evidence: ctx.contractHashError ?? 'Contract hash not available',
+      reason: 'Cannot validate frontend proof hash alignment without contract hash',
+      durationMs: performance.now() - start,
+    };
+  }
+
   const result = await readArtifact(ctx.config, ctx.projectRoot, 'frontend', 'contract-proof');
 
   if ('error' in result) {
@@ -15,7 +25,7 @@ export async function checkFrontendProof(ctx: CheckContext): Promise<CheckResult
     };
   }
 
-  if (ctx.contractHash && result.data.contract_hash !== ctx.contractHash) {
+  if (result.data.contract_hash !== ctx.contractHash) {
     return {
       check: 'frontend-proof',
       status: 'RED',

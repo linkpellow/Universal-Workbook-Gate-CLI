@@ -82,6 +82,57 @@ export interface ObservabilityConfig {
   splunk?: ObservabilityProviderConfig;
 }
 
+export interface AuthConfig {
+  guest_transport: TransportConfig;
+}
+
+export interface AuthProtectedOperation {
+  operation: string;
+  path: string;
+  method: string;
+  required_role: string;
+}
+
+export interface AuthProbeResult {
+  operation: string;
+  required_role: string;
+  probe_status: number;
+  result: 'pass' | 'fail';
+}
+
+export interface ContractInvariant {
+  operation: string;
+  path: string;
+  invariant_expression: string;
+  scope?: string;
+}
+
+export interface InvariantResult {
+  operation: string;
+  invariant: string;
+  status: 'pass' | 'fail';
+  evidence?: string;
+}
+
+export interface PbtScenarioResult {
+  operation: string;
+  status: 'pass' | 'fail';
+  seed?: string;
+  failing_input?: unknown;
+  evidence?: string;
+  reason?: string;
+}
+
+export interface PbtReport {
+  contract_hash: string;
+  total_scenarios: number;
+  operations_tested: string[];
+  invariants_checked: string[];
+  results: PbtScenarioResult[];
+  generated_at: string;
+  workbook_cli_version?: string;
+}
+
 export interface WorkbookConfig {
   contract: {
     format: ContractFormat;
@@ -97,6 +148,10 @@ export interface WorkbookConfig {
   provider_matrix?: ProviderMatrixEntry[];
   runtime_identity?: RuntimeIdentityConfig;
   observability?: ObservabilityConfig;
+  auth?: AuthConfig;
+  quality?: {
+    pbt_min_scenarios?: number;
+  };
 }
 
 export interface ContractProof {
@@ -116,6 +171,9 @@ export interface ConformanceReport {
   results: ConformanceTestResult[];
   generated_at: string;
   workbook_cli_version?: string;
+  error_results?: ErrorResult[];
+  auth_probes?: AuthProbeResult[];
+  invariant_results?: InvariantResult[];
 }
 
 export interface ConformanceTestResult {
@@ -124,6 +182,16 @@ export interface ConformanceTestResult {
   path: string;
   status: 'pass' | 'fail';
   reason?: string;
+}
+
+export interface ErrorResult {
+  operation: string;
+  method: string;
+  path: string;
+  response_code: string;
+  status: 'pass' | 'fail';
+  reason?: string;
+  evidence?: string;
 }
 
 export interface UsageReport {
@@ -176,6 +244,7 @@ export interface CheckContext {
   config: WorkbookConfig;
   projectRoot: string;
   contractHash: string | null;
+  contractHashError: string | null;
   phase: Phase;
   adapter: ContractAdapter;
 }
@@ -187,6 +256,8 @@ export interface ContractAdapter {
   extractErrorSchema(contractPath: string): Promise<ErrorSchemaInfo | null>;
   resolveReferences(contractPath: string): Promise<string[]>;
   extractResourceLimits(contractPath: string): Promise<ResourceLimit[]>;
+  extractAuthProtectedOperations(contractPath: string): Promise<AuthProtectedOperation[]>;
+  extractInvariants(contractPath: string): Promise<ContractInvariant[]>;
 }
 
 export interface ContractOperation {

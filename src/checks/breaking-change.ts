@@ -4,6 +4,7 @@ import { readArtifact, fileExists } from '../core/evidence.js';
 import { readFile } from 'node:fs/promises';
 
 const PREVIOUS_HASH_FILE = '.workbook-previous-hash';
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 
 export async function checkBreakingChange(ctx: CheckContext): Promise<CheckResult> {
   const start = performance.now();
@@ -23,12 +24,21 @@ export async function checkBreakingChange(ctx: CheckContext): Promise<CheckResul
     return {
       check: 'breaking-change',
       status: 'GREEN',
-      evidence: 'No previous hash found — first run or initial deployment',
+      evidence: `No previous hash found at ${PREVIOUS_HASH_FILE}. Run "workbook baseline update" after approved release to initialize baseline.`,
       durationMs: performance.now() - start,
     };
   }
 
   const previousHash = (await readFile(prevHashPath, 'utf-8')).trim();
+  if (!SHA256_HEX_RE.test(previousHash)) {
+    return {
+      check: 'breaking-change',
+      status: 'RED',
+      evidence: `Invalid baseline hash in ${PREVIOUS_HASH_FILE}: "${previousHash}"`,
+      reason: 'Baseline file must contain a lowercase 64-char SHA-256 hash',
+      durationMs: performance.now() - start,
+    };
+  }
 
   if (previousHash === ctx.contractHash) {
     return {

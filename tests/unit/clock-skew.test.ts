@@ -112,6 +112,44 @@ describe('clock-skew', () => {
     expect(result.reason).toContain('1 second');
   });
 
+  it('GREEN when high RTT is midpoint-compensated', async () => {
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ contract_hash: 'abc', server_timestamp: 1002 }),
+        { headers: { 'Content-Type': 'application/json' } },
+      ),
+    ) as typeof fetch;
+
+    const nowSpy = vi.spyOn(Date, 'now');
+    nowSpy.mockImplementationOnce(() => 1_000_000);
+    nowSpy.mockImplementationOnce(() => 1_004_900);
+    nowSpy.mockImplementation(() => 1_004_900);
+
+    const result = await checkClockSkew(makeCtx());
+    expect(result.status).toBe('GREEN');
+    expect(result.evidence).toContain('rtt_ms=4900');
+    expect(result.evidence).toContain('midpoint_local=1002');
+  });
+
+  it('RED when drift remains high after midpoint compensation', async () => {
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ contract_hash: 'abc', server_timestamp: 1006 }),
+        { headers: { 'Content-Type': 'application/json' } },
+      ),
+    ) as typeof fetch;
+
+    const nowSpy = vi.spyOn(Date, 'now');
+    nowSpy.mockImplementationOnce(() => 1_000_000);
+    nowSpy.mockImplementationOnce(() => 1_004_900);
+    nowSpy.mockImplementation(() => 1_004_900);
+
+    const result = await checkClockSkew(makeCtx());
+    expect(result.status).toBe('RED');
+    expect(result.evidence).toContain('midpoint_local=1002');
+    expect(result.evidence).toContain('rtt_ms=4900');
+  });
+
   it('GREEN when clock drift within 1 second', async () => {
     const now = Math.floor(Date.now() / 1000);
     globalThis.fetch = vi.fn(async () =>

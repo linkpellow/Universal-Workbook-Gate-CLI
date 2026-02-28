@@ -1,4 +1,5 @@
 import type { CheckContext, CheckFn, CheckResult, Phase, WorkbookConfig, ContractAdapter } from '../types/index.js';
+import { join } from 'node:path';
 import { checkContractValid } from '../checks/contract-valid.js';
 import { checkContractHash } from '../checks/contract-hash.js';
 import { checkBackendProof } from '../checks/backend-proof.js';
@@ -19,6 +20,10 @@ import { checkDependencyMatrix } from '../checks/dependency-matrix.js';
 import { checkClockSkew } from '../core/clock-skew.js';
 import { checkRuntimeEnv } from '../checks/runtime-env.js';
 import { checkAttestation } from '../checks/attestation.js';
+import { checkAuthProbing } from '../checks/auth-probing.js';
+import { checkInvariantConformance } from '../checks/invariant-conformance.js';
+import { checkPbtConformance } from '../checks/pbt-conformance.js';
+import { computeResolvedContractHash } from './hash.js';
 
 const CHECK_REGISTRY: Record<string, CheckFn> = {
   'contract-valid': checkContractValid,
@@ -40,6 +45,9 @@ const CHECK_REGISTRY: Record<string, CheckFn> = {
   'clock-skew': checkClockSkew,
   'runtime-env': checkRuntimeEnv,
   'attestation': checkAttestation,
+  'auth-probing': checkAuthProbing,
+  'invariant-conformance': checkInvariantConformance,
+  'pbt-conformance': checkPbtConformance,
 };
 
 export async function runChecks(
@@ -64,9 +72,22 @@ export async function runChecks(
     config,
     projectRoot,
     contractHash: null,
+    contractHashError: null,
     phase,
     adapter,
   };
+
+  try {
+    const contractPath = join(projectRoot, config.contract.path);
+    const { hash } = await computeResolvedContractHash(
+      contractPath,
+      config.contract.format,
+      p => adapter.resolveReferences(p),
+    );
+    ctx.contractHash = hash;
+  } catch (err) {
+    ctx.contractHashError = `Failed to compute contract hash: ${String(err)}`;
+  }
 
   const results: CheckResult[] = [];
 

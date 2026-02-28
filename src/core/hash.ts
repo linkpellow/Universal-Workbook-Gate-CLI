@@ -75,3 +75,13 @@ export async function computeDeepContractHash(
 
   return computeHash(mainHash + refHashes.join(''));
 }
+
+export async function computeResolvedContractHash(
+  contractPath: string,
+  format: ContractFormat,
+  resolveReferences: (contractPath: string) => Promise<string[]>,
+): Promise<{ hash: string; references: string[] }> {
+  const references = await resolveReferences(contractPath);
+  const hash = await computeDeepContractHash(contractPath, format, references);
+  return { hash, references };
+}

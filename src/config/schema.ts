@@ -76,6 +76,9 @@ export const WorkbookConfigSchema = z.object({
     container_image_digest: z.string().min(1),
     os_architecture: z.string().min(1),
   }).strict().optional(),
+  auth: z.object({
+    guest_transport: TransportConfigSchema,
+  }).strict().optional(),
   observability: z.object({
     datadog: z.object({
       base_url: z.string().url(),
@@ -85,6 +88,9 @@ export const WorkbookConfigSchema = z.object({
       base_url: z.string().url(),
       query_param: z.string().optional().default('q'),
     }).strict().optional(),
+  }).strict().optional(),
+  quality: z.object({
+    pbt_min_scenarios: z.number().int().min(1).optional(),
   }).strict().optional(),
 });
 

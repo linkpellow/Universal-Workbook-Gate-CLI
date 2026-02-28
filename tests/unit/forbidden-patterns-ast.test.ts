@@ -33,6 +33,7 @@ function makeCtx(overrides?: Partial<WorkbookConfig>): CheckContext {
     },
     projectRoot: TMP,
     contractHash: null,
+    contractHashError: null,
     phase: 'local',
     adapter: dummyAdapter,
   };
@@ -102,6 +103,78 @@ describe('forbidden-patterns AST', () => {
     expect(result.evidence).toContain('Ambiguous');
   });
 
+  it('detects aliasing + call through alias', async () => {
+    const dir = join(TMP, 'test-alias-call');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'file.ts'), 'const f = fetch;\nf("/api/users");');
+    const ctx = makeCtx({
+      surfaces: {
+        frontend: {
+          type: 'frontend',
+          root: '.',
+          source_glob: '**/*.ts',
+          forbidden_patterns: ['axios\\.'],
+        },
+      },
+    });
+    ctx.projectRoot = dir;
+    const result = await checkForbiddenPatterns(ctx);
+    expect(result.status).toBe('RED');
+    expect(result.evidence).toContain('Aliasing forbidden network callable "fetch" as "f"');
+    expect(result.evidence).toContain('Call through forbidden alias "f"');
+  });
+
+  it('detects aliasing from window.fetch', async () => {
+    const dir = join(TMP, 'test-alias-window');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'file.ts'), 'const f = window.fetch;\nf("/api/users");');
+    const ctx = makeCtx({
+      surfaces: {
+        frontend: {
+          type: 'frontend',
+          root: '.',
+          source_glob: '**/*.ts',
+          forbidden_patterns: ['axios\\.'],
+        },
+      },
+    });
+    ctx.projectRoot = dir;
+    const result = await checkForbiddenPatterns(ctx);
+    expect(result.status).toBe('RED');
+    expect(result.evidence).toContain('Aliasing forbidden network callable "window.fetch" as "f"');
+    expect(result.evidence).toContain('Call through forbidden alias "f"');
+  });
+
+  it('detects bind/call/apply indirection', async () => {
+    const dir = join(TMP, 'test-bind-call-apply');
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, 'file.ts'),
+      [
+        'const bound = fetch.bind(globalThis);',
+        'fetch.call(globalThis, "/api/users");',
+        'fetch.apply(globalThis, ["/api/users"]);',
+        'bound("/api/users");',
+      ].join('\n'),
+    );
+    const ctx = makeCtx({
+      surfaces: {
+        frontend: {
+          type: 'frontend',
+          root: '.',
+          source_glob: '**/*.ts',
+          forbidden_patterns: ['axios\\.'],
+        },
+      },
+    });
+    ctx.projectRoot = dir;
+    const result = await checkForbiddenPatterns(ctx);
+    expect(result.status).toBe('RED');
+    expect(result.evidence).toContain('Indirect bind()');
+    expect(result.evidence).toContain('Indirect call()');
+    expect(result.evidence).toContain('Indirect apply()');
+  });
+
   it('detects import from forbidden network module', async () => {
     const dir = join(TMP, 'test-axios');
     await mkdir(dir, { recursive: true });
@@ -121,11 +194,34 @@ describe('forbidden-patterns AST', () => {
           type: 'frontend',
           root: '.',
           source_glob: 'whitelisted.ts',
-          forbidden_patterns: ['fetch\\('],
+          forbidden_patterns: ['axios\\.'],
           generated_client_module: '@generated/client',
         },
       },
     });
+    const result = await checkForbiddenPatterns(ctx);
+    expect(result.status).toBe('GREEN');
+  });
+
+  it('whitelists aliases of generated client imports', async () => {
+    const dir = join(TMP, 'test-whitelist-alias');
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, 'file.ts'),
+      'import { fetch as apiFetch } from "@generated/client";\nconst f = apiFetch;\nf("/api");',
+    );
+    const ctx = makeCtx({
+      surfaces: {
+        frontend: {
+          type: 'frontend',
+          root: '.',
+          source_glob: '**/*.ts',
+          forbidden_patterns: ['axios\\.'],
+          generated_client_module: '@generated/client',
+        },
+      },
+    });
+    ctx.projectRoot = dir;
     const result = await checkForbiddenPatterns(ctx);
     expect(result.status).toBe('GREEN');
   });
@@ -155,13 +251,14 @@ describe('forbidden-patterns AST', () => {
           type: 'frontend',
           root: '.',
           source_glob: 'excepted.ts',
-          forbidden_patterns: ['fetch\\('],
+          forbidden_patterns: ['fetch'],
         },
       },
       exceptions: [{
         check: 'forbidden-patterns',
         surface: 'frontend',
         file: 'excepted.ts',
+        pattern: 'fetch',
         reason: 'Legacy code',
         owner: 'team-x',
         expiry: futureDate,
@@ -169,5 +266,39 @@ describe('forbidden-patterns AST', () => {
     });
     const result = await checkForbiddenPatterns(ctx);
     expect(result.status).toBe('GREEN');
+  });
+
+  it('enforces configured regex policy patterns', async () => {
+    await writeFile(join(TMP, 'policy.ts'), 'const url = "/internal-admin/metrics";');
+    const ctx = makeCtx({
+      surfaces: {
+        frontend: {
+          type: 'frontend',
+          root: '.',
+          source_glob: 'policy.ts',
+          forbidden_patterns: ['/internal-admin/'],
+        },
+      },
+    });
+    const result = await checkForbiddenPatterns(ctx);
+    expect(result.status).toBe('RED');
+    expect(result.evidence).toContain('Configured forbidden pattern matched');
+  });
+
+  it('RED when configured forbidden regex is invalid', async () => {
+    await writeFile(join(TMP, 'invalid-regex.ts'), 'const x = 1;');
+    const ctx = makeCtx({
+      surfaces: {
+        frontend: {
+          type: 'frontend',
+          root: '.',
+          source_glob: 'invalid-regex.ts',
+          forbidden_patterns: ['('],
+        },
+      },
+    });
+    const result = await checkForbiddenPatterns(ctx);
+    expect(result.status).toBe('RED');
+    expect(result.evidence).toContain('Invalid forbidden_patterns regex');
   });
 });

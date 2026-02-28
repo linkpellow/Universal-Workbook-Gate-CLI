@@ -4,6 +4,15 @@ import { readArtifact } from '../core/evidence.js';
 
 export async function checkAttestation(ctx: CheckContext): Promise<CheckResult> {
   const start = performance.now();
+  if (!ctx.contractHash) {
+    return {
+      check: 'attestation',
+      status: 'RED',
+      evidence: ctx.contractHashError ?? 'Contract hash not available',
+      reason: 'Cannot verify binary attestation without expected contract hash',
+      durationMs: performance.now() - start,
+    };
+  }
 
   const backendEntry = Object.entries(ctx.config.surfaces).find(([, s]) => s.type === 'backend');
   if (!backendEntry) {
@@ -47,7 +56,7 @@ export async function checkAttestation(ctx: CheckContext): Promise<CheckResult> 
 
   const expectedChecksum = attestResult.data.expected_binary_checksum;
 
-  if (ctx.contractHash && attestResult.data.contract_hash !== ctx.contractHash) {
+  if (attestResult.data.contract_hash !== ctx.contractHash) {
     return {
       check: 'attestation',
       status: 'RED',
@@ -94,6 +103,27 @@ export async function checkAttestation(ctx: CheckContext): Promise<CheckResult> 
   }
 
   const liveChecksum = body.binary_checksum as string | undefined;
+  const liveContractHash = body.contract_hash as string | undefined;
+
+  if (!liveContractHash) {
+    return {
+      check: 'attestation',
+      status: 'RED',
+      evidence: 'Backend meta endpoint did not return contract_hash',
+      reason: 'Backend must return contract_hash for attestation validation',
+      durationMs: performance.now() - start,
+    };
+  }
+
+  if (liveContractHash !== ctx.contractHash) {
+    return {
+      check: 'attestation',
+      status: 'RED',
+      evidence: `Backend meta contract_hash mismatch: live=${liveContractHash} != expected=${ctx.contractHash}`,
+      reason: 'Binary attestation evidence belongs to a different contract version',
+      durationMs: performance.now() - start,
+    };
+  }
 
   if (!liveChecksum) {
     return {

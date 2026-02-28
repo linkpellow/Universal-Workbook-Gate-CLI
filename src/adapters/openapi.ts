@@ -1,8 +1,9 @@
 import SwaggerParser from '@apidevtools/swagger-parser';
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import { BaseAdapter } from './base.js';
-import type { ContractFormat, ContractOperation, ErrorSchemaInfo, ResourceLimit } from '../types/index.js';
+import type { AuthProtectedOperation, ContractFormat, ContractInvariant, ContractOperation, ErrorSchemaInfo, ResourceLimit } from '../types/index.js';
 
 export class OpenAPIAdapter extends BaseAdapter {
   format: ContractFormat = 'openapi';
@@ -40,22 +41,26 @@ export class OpenAPIAdapter extends BaseAdapter {
   }
 
   async extractErrorSchema(contractPath: string): Promise<ErrorSchemaInfo | null> {
+    const raw = await readFile(contractPath, 'utf-8');
+    let parsed: unknown;
     try {
-      const raw = await readFile(contractPath, 'utf-8');
-      const content = JSON.parse(raw) as Record<string, unknown>;
-      const components = content.components as Record<string, unknown> | undefined;
-      const schemas = components?.schemas as Record<string, unknown> | undefined;
-      const errorSchema = schemas?.Error ?? schemas?.ErrorResponse;
-      if (errorSchema) {
-        return {
-          schema: errorSchema as Record<string, unknown>,
-          applies_to: ['4xx', '5xx'],
-        };
-      }
+      parsed = JSON.parse(raw);
     } catch {
-      // YAML or missing components
+      parsed = parseYaml(raw);
     }
-    return null;
+
+    const content = parsed as Record<string, unknown>;
+    const components = content.components as Record<string, unknown> | undefined;
+    const schemas = components?.schemas as Record<string, unknown> | undefined;
+    const errorSchema = schemas?.Error ?? schemas?.ErrorResponse;
+    if (!errorSchema || typeof errorSchema !== 'object') {
+      return null;
+    }
+
+    return {
+      schema: errorSchema as Record<string, unknown>,
+      applies_to: ['4xx', '5xx'],
+    };
   }
 
   async resolveReferences(contractPath: string): Promise<string[]> {
@@ -110,5 +115,78 @@ export class OpenAPIAdapter extends BaseAdapter {
     }
 
     return limits;
+  }
+
+  async extractAuthProtectedOperations(contractPath: string): Promise<AuthProtectedOperation[]> {
+    const api = await SwaggerParser.dereference(contractPath) as Record<string, unknown>;
+    const paths = (api.paths ?? {}) as Record<string, Record<string, unknown>>;
+    const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
+    const result: AuthProtectedOperation[] = [];
+
+    for (const [pathStr, pathItem] of Object.entries(paths)) {
+      for (const method of methods) {
+        const op = pathItem[method] as Record<string, unknown> | undefined;
+        if (!op) continue;
+
+        const requiredRole = op['x-required-role'];
+        if (typeof requiredRole !== 'string' || !requiredRole) continue;
+
+        const operationId = (op.operationId as string) ?? `${method.toUpperCase()} ${pathStr}`;
+        result.push({
+          operation: operationId,
+          path: pathStr,
+          method: method.toUpperCase(),
+          required_role: requiredRole,
+        });
+      }
+    }
+
+    return result;
+  }
+
+  async extractInvariants(contractPath: string): Promise<ContractInvariant[]> {
+    const api = await SwaggerParser.dereference(contractPath) as Record<string, unknown>;
+    const paths = (api.paths ?? {}) as Record<string, Record<string, unknown>>;
+    const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
+    const result: ContractInvariant[] = [];
+
+    for (const [pathStr, pathItem] of Object.entries(paths)) {
+      for (const method of methods) {
+        const op = pathItem[method] as Record<string, unknown> | undefined;
+        if (!op) continue;
+
+        const operationId = (op.operationId as string) ?? `${method.toUpperCase()} ${pathStr}`;
+
+        const invariant = op['x-invariant'];
+        if (typeof invariant === 'string' && invariant) {
+          result.push({
+            operation: operationId,
+            path: pathStr,
+            invariant_expression: invariant,
+            scope: 'operation',
+          });
+        }
+
+        const respSchema = op.responses as Record<string, unknown> | undefined;
+        const okSchema = respSchema?.['200'] as Record<string, unknown> | undefined;
+        const content = okSchema?.content as Record<string, unknown> | undefined;
+        const jsonSchema = content?.['application/json'] as Record<string, unknown> | undefined;
+        const schemaRef = jsonSchema?.schema;
+        if (schemaRef && typeof schemaRef === 'object' && schemaRef !== null) {
+          const schema = schemaRef as Record<string, unknown>;
+          const schemaInvariant = schema['x-invariant'];
+          if (typeof schemaInvariant === 'string' && schemaInvariant) {
+            result.push({
+              operation: operationId,
+              path: pathStr,
+              invariant_expression: schemaInvariant,
+              scope: 'response',
+            });
+          }
+        }
+      }
+    }
+
+    return result;
   }
 }

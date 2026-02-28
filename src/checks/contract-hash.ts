@@ -1,44 +1,44 @@
 import { join } from 'node:path';
 import type { CheckContext, CheckResult } from '../types/index.js';
-import { computeDeepContractHash } from '../core/hash.js';
-import { fileExists } from '../core/evidence.js';
+import { computeResolvedContractHash } from '../core/hash.js';
 
 export async function checkContractHash(ctx: CheckContext): Promise<CheckResult> {
   const start = performance.now();
   const contractPath = join(ctx.projectRoot, ctx.config.contract.path);
 
-  if (!(await fileExists(contractPath))) {
+  if (!ctx.contractHash) {
     return {
       check: 'contract-hash',
       status: 'RED',
-      evidence: `Contract file not found: ${contractPath}`,
-      reason: 'Cannot compute hash — file missing',
+      evidence: ctx.contractHashError ?? `Cannot compute contract hash for ${contractPath}`,
+      reason: 'Failed to precompute contract hash',
       durationMs: performance.now() - start,
     };
   }
 
   try {
-    const refs = await ctx.adapter.resolveReferences(contractPath);
-    const hash = await computeDeepContractHash(contractPath, ctx.config.contract.format, refs);
-    const verifyHash = await computeDeepContractHash(contractPath, ctx.config.contract.format, refs);
-
-    if (hash !== verifyHash) {
+    const { hash: verifyHash, references } = await computeResolvedContractHash(
+      contractPath,
+      ctx.config.contract.format,
+      p => ctx.adapter.resolveReferences(p),
+    );
+    if (ctx.contractHash !== verifyHash) {
       return {
         check: 'contract-hash',
         status: 'RED',
-        evidence: `Hash not deterministic: ${hash} !== ${verifyHash}`,
+        evidence: `Hash not deterministic: ${ctx.contractHash} !== ${verifyHash}`,
         reason: 'Contract hash is not deterministic across reads',
         durationMs: performance.now() - start,
       };
     }
 
-    ctx.contractHash = hash;
-
-    const refNote = refs.length > 0 ? ` (includes ${refs.length} referenced file(s))` : '';
+    const refNote = references.length > 0
+      ? ` (includes ${references.length} referenced file(s))`
+      : '';
     return {
       check: 'contract-hash',
       status: 'GREEN',
-      evidence: `contract_hash=${hash}${refNote}`,
+      evidence: `contract_hash=${ctx.contractHash}${refNote}`,
       durationMs: performance.now() - start,
     };
   } catch (err) {

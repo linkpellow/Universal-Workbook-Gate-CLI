@@ -1,0 +1,46 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ContractProof",
+  "description": "Evidence artifact proving a surface was generated from the contract",
+  "type": "object",
+  "required": [
+    "contract_hash",
+    "generator",
+    "generator_version",
+    "generated_at",
+    "files"
+  ],
+  "properties": {
+    "contract_hash": {
+      "type": "string",
+      "description": "SHA-256 hash of the contract file at generation time",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "generator": {
+      "type": "string",
+      "description": "Name of the code generator tool"
+    },
+    "generator_version": {
+      "type": "string",
+      "description": "Version of the code generator tool"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 timestamp of generation"
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "List of files generated from the contract",
+      "minItems": 1
+    },
+    "workbook_cli_version": {
+      "type": "string",
+      "description": "Version of the Workbook Gate CLI that generated this artifact"
+    }
+  }
+}

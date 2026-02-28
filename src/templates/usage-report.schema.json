@@ -1,0 +1,46 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "UsageReport",
+  "description": "Evidence artifact proving frontend uses only declared contract operations",
+  "type": "object",
+  "required": [
+    "contract_hash",
+    "operations_used",
+    "operations_available",
+    "unknown_operations",
+    "generated_at"
+  ],
+  "properties": {
+    "contract_hash": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "operations_used": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "operations_available": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "unknown_operations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "workbook_cli_version": {
+      "type": "string",
+      "description": "Version of the Workbook Gate CLI that generated this artifact"
+    }
+  }
+}

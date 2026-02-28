@@ -1,0 +1,77 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "SmokeReport",
+  "description": "Evidence artifact proving critical path smoke tests passed",
+  "type": "object",
+  "required": [
+    "contract_hash",
+    "critical_paths",
+    "generated_at"
+  ],
+  "properties": {
+    "contract_hash": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "critical_paths": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "status",
+          "steps"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "operation",
+                "status"
+              ],
+              "properties": {
+                "operation": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pass",
+                    "fail"
+                  ]
+                },
+                "response_code": {
+                  "type": "integer"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "workbook_cli_version": {
+      "type": "string",
+      "description": "Version of the Workbook Gate CLI that generated this artifact"
+    }
+  }
+}

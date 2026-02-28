@@ -1,0 +1,76 @@
+# Workbook Gate Configuration
+# Docs: https://github.com/workbook-gate/cli
+
+contract:
+  # Supported formats: openapi, graphql, trpc, protobuf
+  format: openapi
+  path: contracts/api.openapi.yaml
+
+surfaces:
+  backend:
+    type: backend
+    root: ./backend
+    routes_glob: "src/routes/**/*.ts"
+    meta_endpoint: /meta/contract
+  frontend:
+    type: frontend
+    root: ./frontend
+    source_glob: "src/**/*.{ts,tsx}"
+    # build_manifest:
+    #   entry_url: https://app.example.com/
+    #   transport:
+    #     base_url: https://app.example.com
+    #     timeout_ms: 15000
+    forbidden_patterns:
+      - "fetch\\("
+      - "axios\\."
+      - "\\$http\\."
+
+artifacts:
+  dir: ./artifacts
+
+checks:
+  local:
+    - contract-valid
+    - contract-hash
+    - backend-proof
+    - frontend-proof
+    - forbidden-patterns
+  ci:
+    - contract-valid
+    - contract-hash
+    - backend-proof
+    - frontend-proof
+    - conformance-report
+    - usage-report
+    - forbidden-patterns
+    - smoke-report
+    - undeclared-routes
+    - error-shape
+    - breaking-change
+    - exceptions
+    # - resource-limits
+    # - dependency-matrix
+  postdeploy:
+    - hash-alignment
+    # - clock-skew      # requires server_timestamp in meta response
+    # - runtime-env     # requires runtime_identity or runtime-env-report.json
+    # - attestation     # requires binary-attestation.json + binary_checksum in meta
+    # - cdn-integrity
+
+critical_paths:
+  - name: "Health check"
+    steps:
+      - "GET /health"
+
+# provider_matrix:
+#   - provider: stripe
+#     frontend_package: "@stripe/stripe-js"
+#     backend_package: stripe
+#     required_version: "14.x"
+#   - provider: auth0
+#     frontend_package: "@auth0/auth0-react"
+#     backend_package: auth0
+#     required_version: "2.x"
+
+exceptions: []

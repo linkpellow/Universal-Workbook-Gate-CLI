@@ -1,0 +1,74 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ConformanceReport",
+  "description": "Evidence artifact proving backend runtime conformance to the contract",
+  "type": "object",
+  "required": [
+    "contract_hash",
+    "total",
+    "passed",
+    "failed",
+    "results",
+    "generated_at"
+  ],
+  "properties": {
+    "contract_hash": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "passed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "failed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "operation",
+          "method",
+          "path",
+          "status"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "workbook_cli_version": {
+      "type": "string",
+      "description": "Version of the Workbook Gate CLI that generated this artifact"
+    }
+  }
+}

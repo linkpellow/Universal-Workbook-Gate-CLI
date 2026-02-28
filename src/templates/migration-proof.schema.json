@@ -1,0 +1,49 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "MigrationProof",
+  "description": "Breaking change attestation when contract hash changes",
+  "type": "object",
+  "required": [
+    "previous_hash",
+    "new_hash",
+    "change_type",
+    "migration_description",
+    "attested_by",
+    "attested_at"
+  ],
+  "properties": {
+    "previous_hash": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "new_hash": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "change_type": {
+      "type": "string",
+      "enum": [
+        "additive",
+        "breaking"
+      ]
+    },
+    "migration_description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "attested_by": {
+      "type": "string",
+      "minLength": 1
+    },
+    "attested_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "workbook_cli_version": {
+      "type": "string",
+      "description": "Version of the Workbook Gate CLI that generated this artifact"
+    }
+  }
+}
